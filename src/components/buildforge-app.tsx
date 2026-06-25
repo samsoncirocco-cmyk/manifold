@@ -18,7 +18,6 @@ import {
 import type { StyleCandidate } from '@/lib/style/civitai';
 import { FigureSpec, GeneratedArtifact, GenerationProviderId } from '@/types/build-packet';
 
-const figureScales: FigureSpec['scale'][] = ['mini', 'tabletop', 'six-inch', 'one-sixth', 'custom'];
 const scaleLabels: Record<FigureSpec['scale'], string> = {
   mini: 'Mini desk figure',
   tabletop: 'Tabletop game size',
@@ -63,7 +62,7 @@ export function BuildForgeApp() {
   const [isRequestingGeneration, setIsRequestingGeneration] = useState(false);
   const [isGeneratingConcept, setIsGeneratingConcept] = useState(false);
   const [preferredProviders, setPreferredProviders] = useState<Record<string, GenerationProviderId>>({});
-  const [orderFinish, setOrderFinish] = useState('Paint-ready resin');
+  const [orderFinish, setOrderFinish] = useState('Raw Cured Resin');
   const [orderEmail, setOrderEmail] = useState('');
   const [orderNotice, setOrderNotice] = useState('');
   const [styleCandidates, setStyleCandidates] = useState<StyleCandidate[]>([]);
@@ -77,6 +76,7 @@ export function BuildForgeApp() {
   );
   const artifact = selectedProject?.packet.generatedArtifacts[0];
   const generationStatus = getGenerationStatus(artifact);
+  const hasCompiledGeometry = Boolean(artifact?.modelUrl && generationStatus === 'done');
   const activeGenerationProvider =
     (selectedProject
       ? preferredProviders[selectedProject.id] ||
@@ -445,7 +445,10 @@ export function BuildForgeApp() {
                 </div>
                 <div className="forge-model-canvas">
                   {artifact ? (
-                    <ModelViewer modelUrl={artifact.modelUrl} label="Generated figure STL preview" />
+                    <>
+                      <ModelViewer modelUrl={artifact.modelUrl} label="Generated figure STL preview" />
+                      {!hasCompiledGeometry ? <div className="manifold-model-overlay">NEEDS RE-COMPILING</div> : null}
+                    </>
                   ) : (
                     <div className="forge-cube-loader">
                       <div />
@@ -463,71 +466,61 @@ export function BuildForgeApp() {
                   ))}
                 </div>
 
-                <Field label="Size">
-                  <select className="forge-input" value={selectedProject.intake.figureSpec?.scale || 'six-inch'} disabled>
-                    {figureScales.map((scale) => (
-                      <option key={scale} value={scale}>
-                        {scaleLabels[scale]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <div className="manifold-spec-lock">
+                  <span>Scale</span>
+                  <strong>
+                    {selectedProject.intake.figureSpec?.scale
+                      ? scaleLabels[selectedProject.intake.figureSpec.scale]
+                      : scaleLabels['six-inch']}
+                  </strong>
+                </div>
+                <div className="manifold-spec-lock">
+                  <span>Material</span>
+                  <strong>High-Density Grey Resin</strong>
+                </div>
 
-                <Field label="Material">
-                  <select className="forge-input" value={selectedProject.intake.fabricationMethod || 'sla'} disabled>
-                    <option value="sla">Smooth resin</option>
-                    <option value="fdm">Standard plastic</option>
-                  </select>
-                </Field>
+                <div className="manifold-finish-choice" aria-label="Production finish">
+                  {['Raw Cured Resin', 'Pro Primed Grey'].map((finish) => (
+                    <button
+                      key={finish}
+                      type="button"
+                      onClick={() => setOrderFinish(finish)}
+                      className={orderFinish === finish ? 'manifold-finish-active' : ''}
+                    >
+                      <span>{finish}</span>
+                      <small>{finish === 'Pro Primed Grey' ? '+ $4' : 'included'}</small>
+                    </button>
+                  ))}
+                </div>
 
-                <Field label="Finish">
-                  <select
-                    value={orderFinish}
-                    onChange={(event) => setOrderFinish(event.target.value)}
-                    className="forge-input"
+                {!hasCompiledGeometry ? (
+                  <button
+                    type="button"
+                    onClick={requestGeneration}
+                    disabled={isRequestingGeneration}
+                    className="forge-primary forge-big-button manifold-compile-button"
                   >
-                    <option>Paint-ready resin</option>
-                    <option>Primed resin</option>
-                    <option>Painted display figure</option>
-                  </select>
-                </Field>
-
-                <button
-                  type="button"
-                  onClick={requestGeneration}
-                  disabled={isRequestingGeneration}
-                  className="forge-primary forge-big-button"
-                >
-                  {isRequestingGeneration
-                    ? 'Baking...'
-                    : generationStatus === 'queued' || generationStatus === 'running'
-                      ? 'Check model'
-                      : 'Compile mesh'}
-                </button>
-
-                <form className="forge-form" onSubmit={reserveOrder}>
-                  <Field label="Email for checkout and tracking">
-                    <input
-                      value={orderEmail}
-                      onChange={(event) => setOrderEmail(event.target.value)}
-                      placeholder="you@example.com"
-                      className="forge-input"
-                    />
-                  </Field>
-                  <div className="forge-order-total">
-                    <span>Estimated total</span>
-                    <strong>${estimatedOrderTotal}</strong>
-                    <small>Final price is confirmed before payment.</small>
-                  </div>
-                  <button type="submit" className="forge-primary">
-                    Start production
+                    {isRequestingGeneration
+                      ? 'COMPILING...'
+                      : generationStatus === 'queued' || generationStatus === 'running'
+                        ? 'CHECK GEOMETRY'
+                        : 'COMPILE 3D GEOMETRY'}
                   </button>
-                </form>
-                {artifact ? (
-                  <a href={artifact.modelUrl} download className="forge-link-button">
-                    Download model
-                  </a>
-                ) : null}
+                ) : (
+                  <form className="forge-form manifold-production-form" onSubmit={reserveOrder}>
+                    <Field label="Email for checkout and tracking">
+                      <input
+                        value={orderEmail}
+                        onChange={(event) => setOrderEmail(event.target.value)}
+                        placeholder="you@example.com"
+                        className="forge-input"
+                      />
+                    </Field>
+                    <button type="submit" className="forge-primary forge-big-button manifold-compile-button">
+                      AUTHORIZE PRODUCTION - ${estimatedOrderTotal}
+                    </button>
+                  </form>
+                )}
                 {orderNotice ? <div className="forge-note">{orderNotice}</div> : null}
               </aside>
             </>
@@ -580,8 +573,7 @@ export function BuildForgeApp() {
 
 function estimateOrderTotal(project: BuildForgeProject, finish: string): number {
   const base = Math.max(49, Math.round(project.packet.costEstimate.totalUsd || 49));
-  const finishUpcharge =
-    finish === 'Painted display figure' ? 95 : finish === 'Primed resin' ? 18 : 0;
+  const finishUpcharge = finish === 'Pro Primed Grey' ? 4 : 0;
   return base + finishUpcharge + 12;
 }
 

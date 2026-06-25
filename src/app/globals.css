@@ -1620,6 +1620,78 @@ button {
   background: transparent;
 }
 
+.manifold-model-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  pointer-events: none;
+}
+
+.manifold-spec-lock {
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  padding: 11px 12px;
+}
+
+.manifold-spec-lock span,
+.manifold-finish-choice small {
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.manifold-spec-lock strong {
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.manifold-finish-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.manifold-finish-choice button {
+  display: grid;
+  gap: 5px;
+  min-height: 62px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--foreground);
+  padding: 10px;
+  text-align: left;
+}
+
+.manifold-finish-choice span {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.manifold-finish-choice .manifold-finish-active {
+  border-color: rgba(255, 176, 0, 0.62);
+  background: rgba(255, 176, 0, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 0, 0.24);
+}
+
+.manifold-production-form {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 12px;
+}
+
 .manifold-shell .forge-input {
   border-color: rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);

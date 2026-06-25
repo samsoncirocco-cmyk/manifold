@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 
 interface ModelViewerProps {
@@ -12,7 +13,7 @@ interface ModelViewerProps {
 
 export function ModelViewer({ modelUrl, label }: ModelViewerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [status, setStatus] = useState('STL preview loading');
+  const [status, setStatus] = useState('Model preview loading');
 
   useEffect(() => {
     const host = hostRef.current;
@@ -51,50 +52,70 @@ export function ModelViewer({ modelUrl, label }: ModelViewerProps) {
     grid.position.y = -95;
     scene.add(grid);
 
-    const loader = new STLLoader();
-    let mesh: THREE.Mesh | null = null;
+    let model: THREE.Object3D | null = null;
     let frameId = 0;
 
-    loader.load(
-      modelUrl,
-      (geometry) => {
-        if (isDisposed) return;
+    if (isStlUrl(modelUrl)) {
+      const loader = new STLLoader();
+      loader.load(
+        modelUrl,
+        (geometry) => {
+          if (isDisposed) return;
 
-        geometry.computeBoundingBox();
-        geometry.computeVertexNormals();
-        const box = geometry.boundingBox;
-        if (!box) {
-          setStatus('STL loaded, but bounds were unavailable.');
-          return;
+          geometry.computeBoundingBox();
+          geometry.computeVertexNormals();
+          const box = geometry.boundingBox;
+          if (!box) {
+            setStatus('Model loaded, but bounds were unavailable.');
+            return;
+          }
+
+          const material = new THREE.MeshStandardMaterial({
+            color: 0xd9e6f7,
+            roughness: 0.44,
+            metalness: 0.18,
+          });
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          normalizeModel(mesh, box);
+          model = mesh;
+          scene.add(mesh);
+
+          setStatus('Model preview ready');
+        },
+        undefined,
+        () => {
+          if (!isDisposed) setStatus('Model preview failed');
         }
+      );
+    } else {
+      const loader = new GLTFLoader();
+      loader.load(
+        modelUrl,
+        (gltf) => {
+          if (isDisposed) return;
 
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-        geometry.translate(-center.x, -center.y, -center.z);
+          const loadedModel = gltf.scene;
+          loadedModel.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.castShadow = true;
+              child.receiveShadow = true;
+            }
+          });
+          const box = new THREE.Box3().setFromObject(loadedModel);
+          normalizeModel(loadedModel, box);
+          model = loadedModel;
+          scene.add(loadedModel);
 
-        const scale = 210 / Math.max(size.x, size.y, size.z);
-        geometry.scale(scale, scale, scale);
-        geometry.rotateX(-Math.PI / 2);
-
-        const material = new THREE.MeshStandardMaterial({
-          color: 0xd9e6f7,
-          roughness: 0.44,
-          metalness: 0.18,
-        });
-        mesh = new THREE.Mesh(geometry, material);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        scene.add(mesh);
-
-        setStatus('STL preview ready');
-      },
-      undefined,
-      () => {
-        if (!isDisposed) setStatus('STL preview failed');
-      }
-    );
+          setStatus('Model preview ready');
+        },
+        undefined,
+        () => {
+          if (!isDisposed) setStatus('Model preview failed');
+        }
+      );
+    }
 
     function resize() {
       if (!host) return;
@@ -121,9 +142,7 @@ export function ModelViewer({ modelUrl, label }: ModelViewerProps) {
       observer.disconnect();
       controls.dispose();
       renderer.dispose();
-      mesh?.geometry.dispose();
-      const material = mesh?.material;
-      if (material && !Array.isArray(material)) material.dispose();
+      if (model) disposeModel(model);
       renderer.domElement.remove();
     };
   }, [modelUrl]);
@@ -134,4 +153,43 @@ export function ModelViewer({ modelUrl, label }: ModelViewerProps) {
       <div className="model-viewer-status">{status}</div>
     </div>
   );
+}
+
+function isStlUrl(modelUrl: string): boolean {
+  try {
+    return new URL(modelUrl).pathname.toLowerCase().endsWith('.stl');
+  } catch {
+    return modelUrl.toLowerCase().includes('.stl');
+  }
+}
+
+function normalizeModel(model: THREE.Object3D, box: THREE.Box3) {
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  model.position.sub(center);
+  const largestSide = Math.max(size.x, size.y, size.z);
+  if (largestSide > 0) {
+    const scale = 210 / largestSide;
+    model.scale.setScalar(scale);
+  }
+  if (model instanceof THREE.Mesh) {
+    model.geometry.rotateX(-Math.PI / 2);
+  }
+}
+
+function disposeModel(model: THREE.Object3D) {
+  model.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+
+    child.geometry.dispose();
+    const material = child.material;
+    if (Array.isArray(material)) {
+      material.forEach((item) => item.dispose());
+    } else {
+      material.dispose();
+    }
+  });
 }

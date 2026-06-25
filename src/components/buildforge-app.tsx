@@ -19,7 +19,7 @@ const scaleOptions = [
 ];
 
 export function BuildForgeApp() {
-  const [sessionId, setSessionId] = useState('');
+  const [sessionId] = useState(createAnonymousSessionId);
   const [prompt, setPrompt] = useState('');
   const [scaleMm, setScaleMm] = useState(28);
   const [finish] = useState('RAW');
@@ -36,18 +36,6 @@ export function BuildForgeApp() {
   const modelUrl = compilation?.glb_url || compilation?.stl_url || null;
   const isCompiling = state === 'COMPILING';
   const isReady = state === 'CHECKOUT_READY';
-
-  useEffect(() => {
-    const existingSessionId = window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (existingSessionId) {
-      setSessionId(existingSessionId);
-      return;
-    }
-
-    const nextSessionId = crypto.randomUUID();
-    window.localStorage.setItem(SESSION_STORAGE_KEY, nextSessionId);
-    setSessionId(nextSessionId);
-  }, []);
 
   useEffect(() => {
     if (state !== 'COMPILING' || !compilationId) return;
@@ -294,6 +282,17 @@ export function BuildForgeApp() {
       </section>
     </main>
   );
+}
+
+function createAnonymousSessionId(): string {
+  if (typeof window === 'undefined') return '';
+
+  const existingSessionId = window.localStorage.getItem(SESSION_STORAGE_KEY);
+  if (existingSessionId) return existingSessionId;
+
+  const nextSessionId = crypto.randomUUID();
+  window.localStorage.setItem(SESSION_STORAGE_KEY, nextSessionId);
+  return nextSessionId;
 }
 
 function getActionLabel(state: ManifoldState, isCheckingOut: boolean): string {

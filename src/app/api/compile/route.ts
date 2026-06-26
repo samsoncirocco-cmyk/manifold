@@ -2,7 +2,9 @@ import { fal } from '@fal-ai/client';
 import { NextRequest } from 'next/server';
 
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
+import { rewritePromptForManufacturing } from '@/lib/ip/manifold-prompt-policy';
 
+const FAL_SCHNELL_ENDPOINT = 'fal-ai/flux-1/schnell';
 const FAL_TRELLIS_ENDPOINT = 'fal-ai/trellis';
 
 type CompilePayload = {
@@ -31,7 +33,7 @@ export async function POST(req: NextRequest) {
       prompt,
       scale_mm: scaleMm,
       finish,
-      status: 'COMPILING',
+      status: 'CONCEPTING',
     })
     .select('id')
     .single();
@@ -41,13 +43,88 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (!process.env.FAL_KEY || !process.env.FAL_WEBHOOK_SECRET) {
+      throw new Error('FAL_KEY and FAL_WEBHOOK_SECRET must be configured.');
+    }
+
     fal.config({ credentials: process.env.FAL_KEY });
-    await fal.queue.submit(FAL_TRELLIS_ENDPOINT as never, {
-      input: { prompt },
-      webhookUrl: `${getAppUrl(req)}/api/webhooks/fal?id=${encodeURIComponent(compilation.id)}`,
-    } as never);
+    const rewrite = await rewritePromptForManufacturing(prompt);
+    await supabase.from('ip_reviews').insert({
+      compilation_id: compilation.id,
+      original_prompt: prompt,
+      safe_prompt: rewrite.safePrompt || prompt,
+      rewrite_applied: rewrite.rewriteApplied,
+      blocked: rewrite.blocked,
+      reason: rewrite.reason,
+    });
+
+    if (rewrite.blocked) {
+      await supabase
+        .from('compilations')
+        .update({
+          safe_prompt: rewrite.safePrompt || null,
+          status: 'FAILED',
+          error_message: rewrite.reason || 'This figure cannot be generated.',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', compilation.id);
+      return Response.json({ error: rewrite.reason || 'This figure cannot be generated.' }, { status: 422 });
+    }
+
+    const conceptResult = await fal.run(FAL_SCHNELL_ENDPOINT, {
+      input: {
+        prompt: rewrite.safePrompt,
+        image_size: 'square_hd',
+        num_images: 1,
+        output_format: 'png',
+        sync_mode: true,
+      },
+    });
+    const conceptImageUrl = conceptResult.data.images[0]?.url;
+    if (!conceptImageUrl) {
+      throw new Error('Fal Schnell did not return a concept image URL.');
+    }
+
+    await supabase
+      .from('compilations')
+      .update({
+        safe_prompt: rewrite.safePrompt,
+        concept_image_url: conceptImageUrl,
+        active_concept_url: conceptImageUrl,
+        fal_concept_request_id: conceptResult.requestId,
+        status: 'COMPILING',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', compilation.id);
+
+    const webhookUrl = new URL('/api/webhooks/fal', getAppUrl(req));
+    webhookUrl.searchParams.set('id', compilation.id);
+    webhookUrl.searchParams.set('secret', process.env.FAL_WEBHOOK_SECRET || '');
+    webhookUrl.searchParams.set('concept_url', conceptImageUrl);
+
+    const submitted = await fal.queue.submit(FAL_TRELLIS_ENDPOINT, {
+      input: {
+        image_url: conceptImageUrl,
+      },
+      webhookUrl: webhookUrl.toString(),
+    });
+
+    await supabase
+      .from('compilations')
+      .update({
+        fal_trellis_request_id: submitted.request_id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', compilation.id);
   } catch (error) {
-    await supabase.from('compilations').update({ status: 'FAILED' }).eq('id', compilation.id);
+    await supabase
+      .from('compilations')
+      .update({
+        status: 'FAILED',
+        error_message: error instanceof Error ? error.message : 'Could not queue Fal compilation.',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', compilation.id);
     return Response.json(
       { error: error instanceof Error ? error.message : 'Could not queue Fal compilation.' },
       { status: 502 }

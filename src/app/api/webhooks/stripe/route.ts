@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       stripe_session_id: session.id,
       customer_email: customerEmail,
       amount_cents: session.amount_total || 6100,
-      fulfillment_status: 'QUEUED_FOR_PRINT',
+      fulfillment_status: 'QUEUED_FOR_REVIEW',
     },
     { onConflict: 'stripe_session_id' }
   );

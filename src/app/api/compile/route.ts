@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 
 import { createSupabaseServiceClient } from '@/lib/supabase/server';
 
+const FAL_SCHNELL_ENDPOINT = 'fal-ai/flux-1/schnell';
 const FAL_TRELLIS_ENDPOINT = 'fal-ai/trellis';
 
 type CompilePayload = {
@@ -42,10 +43,29 @@ export async function POST(req: NextRequest) {
 
   try {
     fal.config({ credentials: process.env.FAL_KEY });
-    await fal.queue.submit(FAL_TRELLIS_ENDPOINT as never, {
-      input: { prompt },
+
+    const conceptResult = await fal.run(FAL_SCHNELL_ENDPOINT, {
+      input: {
+        prompt,
+        image_size: 'square_hd',
+        num_images: 1,
+        output_format: 'png',
+        sync_mode: true,
+      },
+    });
+    const conceptImageUrl = conceptResult.data.images[0]?.url;
+    if (!conceptImageUrl) {
+      throw new Error('Fal Schnell did not return a concept image URL.');
+    }
+
+    await supabase.from('compilations').update({ concept_image_url: conceptImageUrl }).eq('id', compilation.id);
+
+    await fal.queue.submit(FAL_TRELLIS_ENDPOINT, {
+      input: {
+        image_url: conceptImageUrl,
+      },
       webhookUrl: `${getAppUrl(req)}/api/webhooks/fal?id=${encodeURIComponent(compilation.id)}`,
-    } as never);
+    });
   } catch (error) {
     await supabase.from('compilations').update({ status: 'FAILED' }).eq('id', compilation.id);
     return Response.json(
